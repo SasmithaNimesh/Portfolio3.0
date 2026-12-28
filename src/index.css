@@ -1,0 +1,61 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    overflow-x: clip;
+  }
+  body {
+    background-color: #000000;
+    color: #FFFFFF;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fadeIn {
+  animation: fadeIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/*
+ * Nimesh marquee: the track holds two identical groups of 4 copies.
+ * One group shifts by exactly -50% of the track, creating a seamless loop.
+ * 10.4s per group = 2.6s per "Nimesh" repetition (4 copies per group).
+ * Runs on the compositor, independent of scroll position, scroll events and hover.
+ */
+@keyframes nimesh-marquee {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.nimesh-marquee {
+  animation: nimesh-marquee 10.4s linear infinite;
+}
+
+@layer utilities {
+  /* Horizontal filter rails scroll without showing a scrollbar. */
+  .scrollbar-none {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+}
+

@@ -1,0 +1,54 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>QA view</title>
+    <style>
+      html, body { margin: 0; background: #111; }
+      iframe { border: 0; display: block; }
+    </style>
+  </head>
+  <body>
+    <script>
+      const p = new URLSearchParams(location.search);
+      const w = Number(p.get('w') || 390);
+      const h = Number(p.get('h') || 900);
+      try { sessionStorage.setItem('sn-logo-intro-seen', 'true'); } catch (e) {}
+      const f = document.createElement('iframe');
+      f.width = w;
+      f.height = h;
+      f.style.width = w + 'px';
+      f.style.height = h + 'px';
+      f.src = '/' + (p.get('hash') || '');
+      document.body.appendChild(f);
+      window.__frame = f;
+      window.__ready = new Promise((resolve) => {
+        const start = Date.now();
+        const tick = () => {
+          const d = f.contentDocument;
+          const ok = d && d.querySelectorAll('#work article').length > 0;
+          if (ok || Date.now() - start > 20000) resolve(!!ok);
+          else setTimeout(tick, 150);
+        };
+        tick();
+      });
+      window.__scrollTo = (sel, offset = 70) => {
+        const d = f.contentDocument;
+        const el = d.querySelector(sel);
+        if (!el) return false;
+        const y = el.getBoundingClientRect().top + f.contentWindow.scrollY;
+        f.contentWindow.scrollTo(0, y - offset);
+        return Math.round(y - offset);
+      };
+      window.__scrollToText = (text, offset = 70) => {
+        const d = f.contentDocument;
+        const el = [...d.querySelectorAll('main h2, main h3, main h4, main p')].find((n) => n.textContent.includes(text));
+        if (!el) return false;
+        const y = el.getBoundingClientRect().top + f.contentWindow.scrollY;
+        f.contentWindow.scrollTo(0, y - offset);
+        return Math.round(y - offset);
+      };
+      window.__scrollToY = (y) => f.contentWindow.scrollTo(0, y);
+    </script>
+  </body>
+</html>

@@ -1,0 +1,197 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>QA motion</title>
+    <style>
+      body { margin: 0; background: #1b1b1b; color: #eee; font: 12px/1.4 monospace; }
+      #frames { position: absolute; left: -99999px; top: 0; }
+      iframe { border: 0; display: block; }
+      pre { white-space: pre-wrap; padding: 12px; }
+    </style>
+  </head>
+  <body>
+    <pre id="out">loading</pre>
+    <div id="frames"></div>
+    <script>
+      const WIDTHS = (new URLSearchParams(location.search).get('w') || '320,375,390,430,640,768,1024,1280,1440,1502,1920')
+        .split(',')
+        .map(Number);
+      const SB = Number(new URLSearchParams(location.search).get('sb') || 0);
+      try { sessionStorage.setItem('sn-logo-intro-seen', 'true'); } catch (e) {}
+
+      const scan = (f) => {
+        const w = f.contentWindow;
+        const d = f.contentDocument;
+        const vw = w.innerWidth;
+        const de = d.documentElement;
+
+        // Neutralize motion transforms so every measured rect reflects its final resting position
+        const neutral = d.createElement('style');
+        neutral.textContent = '*{transform:none !important;}' +
+          (SB ? '::-webkit-scrollbar{width:' + SB + 'px;height:' + SB + 'px;background:#222;}::-webkit-scrollbar-thumb{background:#555;}' : '');
+        d.head.appendChild(neutral);
+
+        const clipped = [];
+        const broken = [];
+        const walker = d.createTreeWalker(d.body, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const tn = walker.currentNode;
+          const txt = tn.textContent.replace(/\s+/g, ' ').trim();
+          if (!txt) continue;
+          const el = tn.parentElement;
+          if (!el) continue;
+          if (el.closest('.nimesh-marquee, script, style, noscript')) continue;
+          const cs0 = w.getComputedStyle(el);
+          if (cs0.display === 'none' || cs0.visibility === 'hidden') continue;
+          const range = d.createRange();
+          range.selectNodeContents(tn);
+          const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+          if (!rects.length) continue;
+          {
+            const raw = tn.textContent;
+            const re = /\S+/g;
+            let m;
+            while ((m = re.exec(raw))) {
+              const word = m[0];
+              if (word.length < 3 || !/[A-Za-z]{3}/.test(word)) continue;
+              const wr = d.createRange();
+              wr.setStart(tn, m.index);
+              wr.setEnd(tn, m.index + word.length);
+              const lines = new Set([...wr.getClientRects()].filter((r) => r.width > 0.5).map((r) => Math.round(r.top)));
+              if (lines.size > 1) {
+                broken.push({ word, lines: lines.size, cls: String(el.className.baseVal ?? el.className).slice(0, 36), tag: el.tagName });
+              }
+            }
+          }
+          let a = el;
+          let clip = null;
+          let scroller = false;
+          while (a && a !== d.body) {
+            const cs = w.getComputedStyle(a);
+            if (cs.overflowX === 'auto' || cs.overflowX === 'scroll') { scroller = true; break; }
+            if ((cs.overflowX === 'hidden' || cs.overflowX === 'clip') && a.clientWidth > 0 && a !== d.documentElement) {
+              const ar = a.getBoundingClientRect();
+              const bad = rects.some((r) => r.right > ar.right + 0.75 || r.left < ar.left - 0.75);
+              if (bad) {
+                clip = {
+                  tag: a.tagName,
+                  cls: String(a.className.baseVal ?? a.className).slice(0, 70),
+                  cw: a.clientWidth,
+                  sw: a.scrollWidth,
+                  ar: [Math.round(ar.left), Math.round(ar.right)],
+                };
+                break;
+              }
+            }
+            a = a.parentElement;
+          }
+          if (clip && !scroller) {
+            const maxR = Math.max(...rects.map((r) => r.right));
+            const minL = Math.min(...rects.map((r) => r.left));
+            clipped.push({
+              txt: txt.slice(0, 44),
+              l: Math.round(minL),
+              r: Math.round(maxR),
+              p: String(el.className.baseVal ?? el.className).slice(0, 44),
+              clip,
+            });
+          }
+        }
+
+        // Any overflow-hidden element whose scrollWidth exceeds clientWidth (diagnostic)
+        const wideBoxes = [];
+        for (const el of d.querySelectorAll('main *, footer *, header *')) {
+          if (el.closest('.nimesh-marquee, [data-qa-ignore]')) continue;
+          const cs = w.getComputedStyle(el);
+          const ox = cs.overflowX === 'visible' ? cs.overflow : cs.overflowX;
+          if (ox !== 'hidden' && ox !== 'clip') continue;
+          if (el.clientWidth <= 0) continue;
+          if (el.scrollWidth > el.clientWidth + 1) {
+            // only report boxes that contain direct text or whose direct child is a SplitLines mask
+            const hasOwnText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+            if (hasOwnText) {
+              wideBoxes.push({
+                tag: el.tagName,
+                cls: String(el.className.baseVal ?? el.className).slice(0, 60),
+                cw: el.clientWidth,
+                sw: el.scrollWidth,
+                txt: (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 34),
+              });
+            }
+          }
+        }
+
+        const work = d.getElementById('work');
+        const cards = work ? [...work.querySelectorAll('article')] : [];
+        const tops = cards.map((c) => Math.round(c.getBoundingClientRect().top));
+        const minTop = tops.length ? Math.min(...tops) : 0;
+        const firstRow = cards.filter((c) => Math.round(c.getBoundingClientRect().top) === minTop).length;
+
+        return {
+          width: f.width,
+          clientW: de.clientWidth,
+          docW: de.scrollWidth,
+          overflowX: de.scrollWidth - de.clientWidth,
+          cards: cards.length,
+          cols: firstRow,
+          bodyH: de.scrollHeight,
+          clippedCount: clipped.length,
+          clipped: clipped.slice(0, 40),
+          brokenCount: broken.length,
+          broken: broken.slice(0, 40),
+          wideBoxes: wideBoxes.slice(0, 20),
+        };
+      };
+
+      const load = async (width) => {
+        const f = document.createElement('iframe');
+        f.width = width;
+        f.height = 900;
+        f.style.cssText = 'position:absolute;left:-99999px;top:0;border:0';
+        document.getElementById('frames').appendChild(f);
+        let mounted = false;
+        for (let attempt = 0; attempt < 4 && !mounted; attempt++) {
+          f.src = '/?qa=' + width + '-' + Date.now() + '-' + Math.random();
+          const start = Date.now();
+          while (Date.now() - start < 9000) {
+            await new Promise((r) => setTimeout(r, 200));
+            try {
+              const d = f.contentDocument;
+              if (d && d.querySelectorAll('#work article').length > 0) { mounted = true; break; }
+            } catch (e) {}
+          }
+        }
+        try {
+          const d = f.contentDocument;
+          await Promise.race([d.fonts.ready, new Promise((r) => setTimeout(r, 2500))]);
+        } catch (e) {}
+        await new Promise((r) => setTimeout(r, 500));
+        f.__mounted = mounted;
+        return f;
+      };
+
+      window.__qa = (async () => {
+        const results = [];
+        for (const width of WIDTHS) {
+          let f;
+          try {
+            f = await load(width);
+            const row = scan(f);
+            row.mounted = f.__mounted;
+            results.push(row);
+          } catch (e) {
+            results.push({ width, error: String(e) });
+          }
+          if (f) f.remove();
+          document.getElementById('out').textContent = JSON.stringify(results);
+        }
+        return results;
+      })();
+
+      window.__qa.then((res) => {
+        document.getElementById('out').textContent = JSON.stringify(res);
+      });
+    </script>
+  </body>
+</html>

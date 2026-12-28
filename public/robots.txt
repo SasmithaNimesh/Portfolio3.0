@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://sasmithanimesh.github.io/New-Portfolio/sitemap.xml

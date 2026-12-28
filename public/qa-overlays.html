@@ -1,0 +1,192 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>QA overlays</title>
+    <style>
+      body { margin: 0; background: #1b1b1b; color: #eee; font: 12px/1.4 monospace; }
+      #frames { position: absolute; left: -99999px; top: 0; }
+      iframe { border: 0; display: block; }
+      pre { white-space: pre-wrap; padding: 12px; }
+    </style>
+  </head>
+  <body>
+    <pre id="out">loading</pre>
+    <div id="frames"></div>
+    <script>
+      const qs = new URLSearchParams(location.search);
+      const WIDTHS = (qs.get('w') || '320,375,430').split(',').map(Number);
+      const ROUTES = (qs.get('r') || 'about,contact,research,projects,projects/palmsense,projects/sentinel-2-super-resolution').split(',');
+      const SB = Number(qs.get('sb') || 0);
+      try { sessionStorage.setItem('sn-logo-intro-seen', 'true'); } catch (e) {}
+
+      const scanDialog = (f, route) => {
+        const w = f.contentWindow;
+        const d = f.contentDocument;
+        const dialogs = [...d.querySelectorAll('[role="dialog"]')];
+        if (!dialogs.length) return { route, error: 'no-dialog' };
+        const top = dialogs[dialogs.length - 1];
+        const empty = [];
+        const clipped = [];
+        const broken = [];
+        const walker = d.createTreeWalker(top, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const tn = walker.currentNode;
+          const txt = tn.textContent.replace(/\s+/g, ' ').trim();
+          if (!txt) continue;
+          const el = tn.parentElement;
+          if (!el) continue;
+          const cs0 = w.getComputedStyle(el);
+          if (cs0.display === 'none' || cs0.visibility === 'hidden') continue;
+          const range = d.createRange();
+          range.selectNodeContents(tn);
+          const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+          if (!rects.length) continue;
+          // Detect words broken across visual lines (soft wrap inside a word)
+          const raw = tn.textContent;
+          const re = /\S+/g;
+          let m;
+          while ((m = re.exec(raw))) {
+            const word = m[0];
+            if (word.length < 3 || !/[A-Za-z]{3}/.test(word)) continue;
+            const wr = d.createRange();
+            wr.setStart(tn, m.index);
+            wr.setEnd(tn, m.index + word.length);
+            const lines = new Set([...wr.getClientRects()].filter((r) => r.width > 0.5).map((r) => Math.round(r.top)));
+            if (lines.size > 1) {
+              broken.push({ word, lines: lines.size, cls: String(el.className.baseVal ?? el.className).slice(0, 36), tag: el.tagName });
+            }
+          }
+          let a = el;
+          let clip = null;
+          while (a && a !== d.body) {
+            const cs = w.getComputedStyle(a);
+            const isScroller = cs.overflowX === 'auto' || cs.overflowX === 'scroll';
+            if (isScroller && a.scrollWidth <= a.clientWidth + 1) { a = a.parentElement; continue; }
+            if ((cs.overflowX === 'hidden' || cs.overflowX === 'clip' || isScroller) && a.clientWidth > 0 && a !== d.documentElement) {
+              const ar = a.getBoundingClientRect();
+              const bad = rects.some((r) => r.right > ar.right + 0.75 || r.left < ar.left - 0.75);
+              if (bad) {
+                clip = {
+                  tag: a.tagName,
+                  cls: String(a.className.baseVal ?? a.className).slice(0, 60),
+                  cw: a.clientWidth,
+                  sw: a.scrollWidth,
+                  ar: [Math.round(ar.left), Math.round(ar.right)],
+                };
+                break;
+              }
+            }
+            a = a.parentElement;
+          }
+          if (clip) {
+            const maxR = Math.max(...rects.map((r) => r.right));
+            const minL = Math.min(...rects.map((r) => r.left));
+            clipped.push({ txt: txt.slice(0, 44), l: Math.round(minL), r: Math.round(maxR), p: String(el.className.baseVal ?? el.className).slice(0, 40), clip });
+          }
+        }
+        // overflow-hidden boxes inside the dialog whose content spills
+        const wide = [];
+        for (const el of top.querySelectorAll('*')) {
+          const cs = w.getComputedStyle(el);
+          const ox = cs.overflowX === 'visible' ? cs.overflow : cs.overflowX;
+          if (ox !== 'hidden' && ox !== 'clip') continue;
+          if (el.clientWidth <= 0) continue;
+          if (el.scrollWidth > el.clientWidth + 1) {
+            const hasOwnText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+            if (hasOwnText) wide.push({ tag: el.tagName, cls: String(el.className.baseVal ?? el.className).slice(0, 50), cw: el.clientWidth, sw: el.scrollWidth, txt: (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 34) });
+          }
+        }
+        // Header title vs close-button collision (text glyphs extending into the close control)
+        const collisions = [];
+        for (const h2 of top.querySelectorAll('h2')) {
+          const closeBtn = h2.closest('div').parentElement.querySelector('button[aria-label^="Close"]');
+          if (!closeBtn) continue;
+          const rb = closeBtn.getBoundingClientRect();
+          const rng = d.createRange();
+          rng.selectNodeContents(h2);
+          for (const r of rng.getClientRects()) {
+            if (r.width > 0 && r.right > rb.left + 2 && r.left < rb.right && r.bottom > rb.top + 2 && r.top < rb.bottom) {
+              collisions.push({ h2: h2.textContent.trim().slice(0, 24), textR: Math.round(r.right), btnL: Math.round(rb.left) });
+              break;
+            }
+          }
+        }
+        // Any element clipping past the dialog's visible width (non-scrolling)
+        return {
+          route,
+          collisions,
+          dialogs: dialogs.length,
+          dlgCW: top.clientWidth,
+          dlgSW: top.scrollWidth,
+          title: d.title,
+          focus: d.activeElement ? (d.activeElement.id || d.activeElement.tagName) : null,
+          clippedCount: clipped.length,
+          clipped: clipped.slice(0, 20),
+          brokenCount: broken.length,
+          broken: broken.slice(0, 20),
+          wide: wide.slice(0, 10),
+        };
+      };
+
+      const loadWidth = async (width) => {
+        const f = document.createElement('iframe');
+        f.width = width;
+        f.height = 900;
+        f.style.cssText = 'position:absolute;left:-99999px;top:0;border:0';
+        document.getElementById('frames').appendChild(f);
+        let mounted = false;
+        for (let attempt = 0; attempt < 4 && !mounted; attempt++) {
+          f.src = '/?qa=ov' + width + '-' + Date.now() + '-' + Math.random() + '#/about';
+          const start = Date.now();
+          while (Date.now() - start < 9000) {
+            await new Promise((r) => setTimeout(r, 200));
+            try {
+              const d = f.contentDocument;
+              if (d && d.querySelectorAll('[role="dialog"]').length > 0) { mounted = true; break; }
+            } catch (e) {}
+          }
+        }
+        try {
+          const d = f.contentDocument;
+          await Promise.race([d.fonts.ready, new Promise((r) => setTimeout(r, 2500))]);
+          const st = d.createElement('style');
+          st.textContent = '*{transform:none !important;}' +
+            (SB ? '::-webkit-scrollbar{width:' + SB + 'px;height:' + SB + 'px;background:#222;}::-webkit-scrollbar-thumb{background:#555;}' : '');
+          d.head.appendChild(st);
+        } catch (e) {}
+        await new Promise((r) => setTimeout(r, 500));
+        f.__mounted = mounted;
+        return f;
+      };
+
+      window.__qa = (async () => {
+        const results = [];
+        for (const width of WIDTHS) {
+          let f = null;
+          try {
+            f = await loadWidth(width);
+            for (const route of ROUTES) {
+              if (route !== 'about') {
+                f.contentWindow.location.hash = '#/' + route;
+                await new Promise((r) => setTimeout(r, 1000));
+              }
+              const row = scanDialog(f, route);
+              row.width = width;
+              results.push(row);
+              document.getElementById('out').textContent = JSON.stringify(results);
+            }
+          } catch (e) {
+            results.push({ width, error: String(e) });
+          }
+          if (f) f.remove();
+        }
+        return results;
+      })();
+
+      window.__qa.then((res) => {
+        document.getElementById('out').textContent = JSON.stringify(res);
+      });
+    </script>
+  </body>
+</html>
