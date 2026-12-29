@@ -32,7 +32,7 @@
 /*
  * Nimesh marquee: the track holds two identical groups of 4 copies.
  * One group shifts by exactly -50% of the track, creating a seamless loop.
- * 10.4s per group = 2.6s per "Nimesh" repetition (4 copies per group).
+ * 15.6s per group = 3.9s per "Nimesh" repetition (4 copies per group).
  * Runs on the compositor, independent of scroll position, scroll events and hover.
  */
 @keyframes nimesh-marquee {
@@ -45,7 +45,7 @@
 }
 
 .nimesh-marquee {
-  animation: nimesh-marquee 10.4s linear infinite;
+  animation: nimesh-marquee 15.6s linear infinite;
 }
 
 @layer utilities {
