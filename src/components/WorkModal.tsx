@@ -290,9 +290,7 @@ export const WorkModal: React.FC<WorkModalProps> = ({
                     <img
                       src={activeItem.image}
                       alt={activeItem.title}
-                      className={`w-full h-full ${
-                        activeItem.imageNote ? 'object-contain' : 'object-cover'
-                      } grayscale contrast-125`}
+                      className="w-full h-full object-contain grayscale contrast-125"
                     />
                   </div>
                   {activeItem.imageNote && (
